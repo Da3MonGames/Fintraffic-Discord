@@ -1,0 +1,9 @@
+[
+  {"name": "Kilpisjärvi", "preset": "C1453507", "link": "https://liikennetilanne.fintraffic.fi/kelikamerat/?cameraId=C14535&cameraPanId=C1453507&region=Lappi&municipality=Enonteki%C3%B6"},
+  {"name": "Saariselkä", "preset": "C1450401", "link": "https://liikennetilanne.fintraffic.fi/kelikamerat/?cameraId=C14504&cameraPanId=C1450401&region=Lappi&municipality=Inari"},
+  {"name": "Kärsämäki", "preset": "C1255501", "link": "https://liikennetilanne.fintraffic.fi/kelikamerat/?cameraId=C12555&cameraPanId=C1255501&region=Pohjois-Pohjanmaa&municipality=K%C3%A4rs%C3%A4m%C3%A4ki"},
+  {"name": "Tampere", "preset": "C0450702", "link": "https://liikennetilanne.fintraffic.fi/kelikamerat/?cameraId=C04507&cameraPanId=C0450702&region=Pirkanmaa&municipality=Tampere"},
+  {"name": "Helsinki", "preset": "C0167400", "link": "https://liikennetilanne.fintraffic.fi/kelikamerat/?cameraId=C01674&cameraPanId=C0167400&region=Uusimaa&municipality=Helsinki"},
+  {"name": "Joroinen", "preset": "C0356203", "link": "https://liikennetilanne.fintraffic.fi/kelikamerat/?cameraId=C03562&cameraPanId=C0356203&region=Pohjois-Savo&municipality=Joroinen"},
+  {"name": "Raisio", "preset": "C0252101", "link": "https://liikennetilanne.fintraffic.fi/kelikamerat/?cameraId=C02521&cameraPanId=C0252101&region=Varsinais-Suomi&municipality=Raisio"}
+]
