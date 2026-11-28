@@ -29,7 +29,7 @@ jobs:
       - run: pip install -r requirements.txt
       - name: Päivitä kelikamerat
         env:
-          DISCORD_WEBHOOK_URL: ${{ secrets.KELIKAMERAT_WEBHOOK }}
+          DISCORD_WEBHOOK_URL: ${{ secrets.KELIWEBHOOK }}
           DRY_RUN: ${{ github.event.inputs.dry_run == 'true' && '1' || '' }}
         run: python kelikamerat.py ${DRY_RUN:+--dry-run}
       - name: Tallenna viestin tunniste (vain jos muuttui)
