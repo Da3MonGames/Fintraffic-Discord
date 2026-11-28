@@ -1,5 +1,6 @@
 import os
-from datetime import datetime
+import re
+from datetime import datetime, timedelta
 import pytz
 import requests
 from bs4 import BeautifulSoup
@@ -12,106 +13,88 @@ HEADERS = {
 }
 
 
-def send_discord(title: str, description: str):
+def send_discord(title: str, description: str, url: str = ""):
     if not WEBHOOK_URL:
         raise ValueError("Secret TRUCKSBOOK (WEBHOOK_URL) puuttuu tai on tyhjä.")
 
-    payload = {
-        "embeds": [
-            {
-                "title": title[:256],
-                "description": description[:4000],
-                "color": 0x00529B,
-                "timestamp": datetime.now(pytz.UTC).isoformat(),
-            }
-        ]
+    embed = {
+        "title": title[:256],
+        "description": description[:4000],
+        "color": 0x00529B,
+        "timestamp": datetime.now(pytz.UTC).isoformat(),
     }
+    if url:
+        embed["url"] = url
+
+    payload = {"embeds": [embed]}
     resp = requests.post(WEBHOOK_URL, json=payload, timeout=20)
     resp.raise_for_status()
 
 
-def inspect_and_fetch() -> list[tuple[str, int]]:
-    # Kokeillaan yleisimmät TrucksBookin yrityslistausosoitteet
-    candidate_urls = [
-        "https://trucksbook.eu/companies?country=Finland",
-        "https://trucksbook.eu/companies?country=FI",
-        "https://trucksbook.eu/companies",
-    ]
+def parse_km(text: str) -> int:
+    # Poimii numeron, vaikka mukana olisi "km" ja tuhaterottimia (esim. "125 430 km" tai "125,430 km")
+    m = re.search(r"([\d\s.,]+)\s*km", text, re.IGNORECASE)
+    raw = m.group(1) if m else text
+    digits = re.sub(r"[^\d]", "", raw)
+    return int(digits) if digits else 0
+
+
+def get_finnish_top_10(year: int, month: int) -> tuple[list[tuple[str, int]], str]:
+    url = f"https://trucksbook.eu/company_stats/{year}/{month}/truck-real/1/1?country=fi"
+    resp = requests.get(url, headers=HEADERS, timeout=20)
+    resp.raise_for_status()
+    print(f"Haettu URL: {resp.url} (status {resp.status_code})")
+
+    soup = BeautifulSoup(resp.text, "html.parser")
+    rows = soup.select("table tr")
+    print(f"Taulukon rivejä yhteensä: {len(rows)}")
+
+    # Tulostetaan muutama ensimmäinen rivi lokiin varmuuden vuoksi
+    for idx, row in enumerate(rows[:6]):
+        tds = [td.get_text(" ", strip=True) for td in row.select("td")]
+        if tds:
+            print(f"RIVI [{idx}]: {tds}")
 
     results: list[tuple[str, int]] = []
 
-    for url in candidate_urls:
-        resp = requests.get(url, headers=HEADERS, timeout=20)
-        print(f"URL: {url} -> status {resp.status_code}, lopullinen URL: {resp.url}")
-        soup = BeautifulSoup(resp.text, "html.parser")
+    for row in rows:
+        tds = [td.get_text(" ", strip=True) for td in row.select("td")]
+        if len(tds) < 2:
+            continue
 
-        rows = soup.select("table tr")
-        print(f"Löytyi {len(rows)} taulukon riviä.")
+        # Yrityksen nimi on yleensä linkkinä (/company/...)
+        company_link = row.select_one("a[href*='/company/']")
+        if company_link:
+            name = company_link.get_text(" ", strip=True)
+        else:
+            # Varalla: toinen sarake (jos 1. on sijoitus) tai ensimmäinen ei-numeerinen sarake
+            name = tds[1] if (tds[0].rstrip(".").isdigit() and len(tds) >= 3) else tds[0]
 
-        # Tulostetaan ensimmäiset 5 datariviä lokiin rakenteen näkemiseksi
-        sample_count = 0
-        for row in rows:
-            cols = [c.get_text(" ", strip=True) for c in row.select("td")]
-            imgs = [
-                (img.get("alt", ""), img.get("title", ""), img.get("src", ""))
-                for img in row.select("img")
-            ]
-            if cols and sample_count < 5:
-                print(f"  Esimerkkirivi: cols={cols} | imgs={imgs}")
-                sample_count += 1
+        # Etsitään sarake, jossa lukee "km", tai otetaan suurin kilometriluku sarakkeista
+        km = 0
+        for col in tds:
+            if "km" in col.lower():
+                km = parse_km(col)
+                if km > 0:
+                    break
 
-            if len(cols) < 2:
-                continue
+        if km == 0:
+            # Jos "km"-tekstiä ei ole solussa, otetaan suurin lukuarvo sarakkeista (ohittaen 1. sarakkeen sijoitusnumeron)
+            numeric_candidates = [parse_km(c) for c in tds[1:]]
+            km = max(numeric_candidates) if numeric_candidates else 0
 
-            # Tarkistetaan maa sekä tekstistä että lippukuvakkeiden alt/title/src-tiedoista
-            full_meta = (
-                " ".join(cols)
-                + " "
-                + " ".join(f"{a} {t} {s}" for a, t, s in imgs)
-            ).lower()
+        if name and km > 0:
+            results.append((name, km))
 
-            is_finland = any(
-                key in full_meta
-                for key in ["finland", "suomi", "/fi.", "flag-fi", "fi.png", "fi.svg"]
-            )
-
-            # Jos URL oli jo suoraan Finland-suodatettu ja sivu ei ohjannut pois, hyväksytään rivit
-            if "country=finland" in resp.url.lower() or "country=fi" in resp.url.lower():
-                is_finland = True
-
-            if not is_finland:
-                continue
-
-            # Etsitään nimi ja kilometriluku sarakkeista
-            name = ""
-            km = 0
-            for c in cols:
-                digits = "".join(ch for ch in c if ch.isdigit())
-                if "km" in c.lower() and digits:
-                    km = int(digits)
-                elif not name and not c.isdigit() and len(c) > 1:
-                    name = c
-
-            # Varalla viimeinen sarake kilometreiksi
-            if km == 0:
-                last_digits = "".join(ch for ch in cols[-1] if ch.isdigit())
-                if last_digits:
-                    km = int(last_digits)
-
-            if name and km > 0:
-                results.append((name, km))
-
-        if results:
-            break
-
-    # Poistetaan mahdolliset duplikaatit ja järjestetään suurimmasta pienimpään
-    unique = {}
+    # Poistetaan mahdolliset duplikaatit säilyttäen järjestyksen
+    seen = set()
+    unique_results = []
     for name, km in results:
-        if name not in unique or km > unique[name]:
-            unique[name] = km
+        if name not in seen:
+            seen.add(name)
+            unique_results.append((name, km))
 
-    sorted_results = sorted(unique.items(), key=lambda x: x[1], reverse=True)
-    return sorted_results[:10]
+    return unique_results[:10], url
 
 
 def main():
@@ -122,12 +105,14 @@ def main():
         print(f"Ohitetaan: Suomen aika on {fi_now.strftime('%Y-%m-%d %H:%M')}.")
         return
 
-    top_10 = inspect_and_fetch()
+    # Kun ajo tapahtuu klo 01:00 yöllä, raportoidaan juuri päättyneen vuorokauden kuukausi
+    report_date = fi_now - timedelta(hours=2)
+    top_10, stats_url = get_finnish_top_10(report_date.year, report_date.month)
 
     if not top_10:
         description = (
-            "_Suomalaisia VTC-yrityksiä ei vielä löytynyt._\n"
-            "Katso GitHub Actions -loki (`Run daily report script`), sieltä näkyy sivun rakenne."
+            "_Taulukosta ei löytynyt rivejä._\n"
+            "Katso GitHub Actions -loki (`RIVI [...]`), jos sivun taulukko vaatii kirjautumisen tai sarakemuutoksen."
         )
     else:
         lines = [
@@ -137,8 +122,9 @@ def main():
         description = "\n".join(lines)
 
     send_discord(
-        title=f"🇫🇮 Suomen Top 10 VTC — {fi_now.strftime('%d.%m.%Y')}",
+        title=f"🇫🇮 Suomen Top 10 VTC — {report_date.strftime('%d.%m.%Y')} ({report_date.month}/{report_date.year})",
         description=description,
+        url=stats_url,
     )
     print("Viesti lähetetty Discordiin.")
 
