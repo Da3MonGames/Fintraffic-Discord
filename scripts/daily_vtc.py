@@ -33,43 +33,50 @@ def send_discord(title: str, description: str, url: str = ""):
     resp.raise_for_status()
 
 
-def inspect_company_stats(year: int, month: int) -> str:
+def parse_km_from_block(text: str) -> int:
+    # Etsii kuvion kuten "894 957 km" tai "894,957 km"
+    m = re.search(r"([\d\s.,]+?)\s*km\b", text, re.IGNORECASE)
+    if not m:
+        return 0
+    digits = re.sub(r"[^\d]", "", m.group(1))
+    return int(digits) if digits else 0
+
+
+def get_finnish_top_10(year: int, month: int) -> tuple[list[tuple[str, int]], str]:
     url = f"https://trucksbook.eu/company_stats/{year}/{month}/truck-real/1/1?country=fi"
     resp = requests.get(url, headers=HEADERS, timeout=20)
-    print(f"URL: {url}")
-    print(f"Lopullinen URL: {resp.url} | Status: {resp.status_code} | Pituus: {len(resp.text)}")
+    resp.raise_for_status()
+    print(f"Haettu URL: {resp.url} (status {resp.status_code})")
 
     soup = BeautifulSoup(resp.text, "html.parser")
-    title_tag = soup.title.get_text(" ", strip=True) if soup.title else "(ei titlea)"
-    print(f"Sivun otsikko: {title_tag}")
+    results: list[tuple[str, int]] = []
+    seen_names: set[str] = set()
 
-    company_links = soup.select("a[href*='/company/']")
-    print(f"Löytyi a[href*='/company/'] linkkejä: {len(company_links)}")
-    for a in company_links[:15]:
-        parent_text = a.parent.get_text(" | ", strip=True) if a.parent else ""
-        grand_text = (
-            a.parent.parent.get_text(" | ", strip=True)
-            if (a.parent and a.parent.parent)
-            else ""
-        )
-        print(
-            f"  LINKKI: text='{a.get_text(' ', strip=True)}' | href='{a.get('href', '')}' "
-            f"| parent='{parent_text[:120]}' | grand='{grand_text[:160]}'"
-        )
+    for link in soup.select("a[href*='/company/']"):
+        name = " ".join(link.get_text(" ", strip=True).split())
+        if not name or len(name) < 2:
+            continue
 
-    # Tarkistetaan myös, näkyykö sivulla 'km' sisältäviä elementtejä
-    km_nodes = []
-    for el in soup.find_all(string=re.compile(r"\bkm\b", re.IGNORECASE)):
-        txt = " ".join(el.parent.get_text(" ", strip=True).split()) if el.parent else ""
-        if 0 < len(txt) < 120 and txt not in km_nodes:
-            km_nodes.append(txt)
-    print(f"Esimerkkejä 'km'-teksteistä ({len(km_nodes)} kpl): {km_nodes[:12]}")
+        # Etsitään lähin esivanhempi, jossa näkyy 'km' (kortti/rivi)
+        km = 0
+        ancestor = link.parent
+        for _ in range(5):
+            if ancestor is None:
+                break
+            block_text = ancestor.get_text(" ", strip=True)
+            km = parse_km_from_block(block_text)
+            if km > 0:
+                break
+            ancestor = ancestor.parent
 
-    # Jos sivu pyytää kirjautumista tms., tulostetaan alku tekstistä
-    body_text = " ".join(soup.get_text(" ", strip=True).split())
-    print(f"Tekstin alku: {body_text[:400]}")
+        if km > 0 and name not in seen_names:
+            seen_names.add(name)
+            results.append((name, km))
 
-    return url
+        if len(results) >= 10:
+            break
+
+    return results, url
 
 
 def main():
@@ -81,14 +88,23 @@ def main():
         return
 
     report_date = fi_now - timedelta(hours=2)
-    stats_url = inspect_company_stats(report_date.year, report_date.month)
+    top_10, stats_url = get_finnish_top_10(report_date.year, report_date.month)
+
+    if not top_10:
+        description = "_Yrityksiä tai kilometrejä ei löytynyt tältä sivulta._"
+    else:
+        lines = [
+            f"**{i}.** {name} — `{km:,} km`".replace(",", " ")
+            for i, (name, km) in enumerate(top_10, start=1)
+        ]
+        description = "\n".join(lines)
 
     send_discord(
         title=f"🇫🇮 Suomen Top 10 VTC — {report_date.strftime('%d.%m.%Y')} ({report_date.month}/{report_date.year})",
-        description="_Diagnostiikka ajettu — katso GitHub Actions -lokista sivun rakenne._",
+        description=description,
         url=stats_url,
     )
-    print("Diagnostiikkaviesti lähetetty Discordiin.")
+    print(f"Lähetetty {len(top_10)} riviä Discordiin.")
 
 
 if __name__ == "__main__":
