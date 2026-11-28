@@ -1,0 +1,28 @@
+name: Yearly Finnish Top 20 VTC
+
+on:
+  schedule:
+    # 1. tammikuuta klo 00:00 UTC = klo 02:00 Suomen aikaa (EET, UTC+2)
+    - cron: "0 0 1 1 *"
+  workflow_dispatch:
+
+jobs:
+  yearly-top20-vtc:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install dependencies
+        run: pip install requests beautifulsoup4 pytz
+
+      - name: Run yearly Top 20 VTC script
+        env:
+          WEBHOOK_URL: ${{ secrets.TRUCKSBOOK }}
+          EVENT_NAME: ${{ github.event_name }}
+        run: python scripts/yearly_vtc.py
