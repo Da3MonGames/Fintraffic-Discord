@@ -9,12 +9,12 @@ on:
       period:
         description: "Jakso (auto = päätellään päivästä)"
         type: choice
-        options: [auto, year, half]
-        default: auto
+        options: [year, half, auto]
+        default: year
       year:
         description: "Vuosi (tyhjä = oletus)"
         type: string
-        default: ""
+        default: "2026"
       dry_run:
         description: "Kuiva-ajo (ei lähetä Discordiin)"
         type: boolean
