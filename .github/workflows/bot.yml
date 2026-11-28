@@ -1,0 +1,37 @@
+name: Hae liikennetiedotteet
+
+on:
+  schedule:
+    # Ajaa koodin 15 minuutin välein (huom: GitHubin ajastimessa voi olla muutama minuutti heittoa)
+    - cron: '*/15 * * * *'
+  workflow_dispatch: # Mahdollistaa manuaalisen käynnistyksen napista
+
+permissions:
+  contents: write # Antaa luvan päivittää seen_ids.json -tiedostoa
+
+jobs:
+  run-bot:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Lataa koodi
+        uses: actions/checkout@v4
+
+      - name: Asenna Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Asenna kirjastot
+        run: pip install requests
+
+      - name: Suorita skripti
+        env:
+          DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
+        run: python main.py
+
+      - name: Tallenna päivitetyt ID:t repositorioon
+        run: |
+          git config --local user.email "action@github.com"
+          git config --local user.name "GitHub Action"
+          git add seen_ids.json
+          git diff --quiet && git diff --staged --quiet || (git commit -m "Päivitä lähetetyt tiedotteet" && git push)
