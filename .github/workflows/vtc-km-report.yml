@@ -1,0 +1,42 @@
+name: VTC km report
+
+on:
+  schedule:
+    - cron: "0 0 1 1 *"    # 1.1. klo 02:00 Suomen aikaa (UTC+2)
+    - cron: "0 23 30 6 *"  # 1.7. klo 02:00 Suomen aikaa (UTC+3)
+  workflow_dispatch:
+    inputs:
+      period:
+        description: "Jakso (auto = päätellään päivästä)"
+        type: choice
+        options: [auto, year, half]
+        default: auto
+      year:
+        description: "Vuosi (tyhjä = oletus)"
+        type: string
+        default: ""
+      dry_run:
+        description: "Kuiva-ajo (ei lähetä Discordiin)"
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+jobs:
+  report:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r requirements.txt
+      - name: Aja raportti
+        env:
+          DISCORD_WEBHOOK_URL: ${{ secrets.KULJETTAJASTATISTIIKKA }}
+          PERIOD: ${{ github.event.inputs.period || 'auto' }}
+          YEAR: ${{ github.event.inputs.year }}
+          DRY_RUN: ${{ github.event.inputs.dry_run == 'true' && '1' || '' }}
+        run: python vtc_km_report.py --period "$PERIOD" ${YEAR:+--year "$YEAR"} ${DRY_RUN:+--dry-run}
