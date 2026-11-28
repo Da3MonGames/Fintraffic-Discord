@@ -1,0 +1,43 @@
+name: Kelikamerat
+
+on:
+  schedule:
+    - cron: "0 */3 * * *"   # kolmen tunnin välein
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Kuiva-ajo (hakee kuvat, ei lähetä Discordiin)"
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: kelikamerat
+  cancel-in-progress: false
+
+jobs:
+  cameras:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r requirements.txt
+      - name: Päivitä kelikamerat
+        env:
+          DISCORD_WEBHOOK_URL: ${{ secrets.KELIKAMERAT_WEBHOOK }}
+          DRY_RUN: ${{ github.event.inputs.dry_run == 'true' && '1' || '' }}
+        run: python kelikamerat.py ${DRY_RUN:+--dry-run}
+      - name: Tallenna viestin tunniste (vain jos muuttui)
+        run: |
+          if [ -n "$(git status --porcelain kelikamerat_state.json)" ]; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add kelikamerat_state.json
+            git commit -m "chore: kelikamerat state"
+            git push
+          fi
